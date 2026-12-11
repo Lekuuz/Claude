@@ -7,6 +7,7 @@ local TweenService = game:GetService("TweenService")
 local CollectionService = game:GetService("CollectionService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Models = require(ReplicatedStorage.Shared.Models)
 local Settings = require(script.Parent.Settings)
 
 local Effects = {}
@@ -183,6 +184,7 @@ function Effects.init()
 					local off = p:GetAttribute("HueOffset")
 					if type(off) == "number" then
 						p.Color = Color3.fromHSV((t + off) % 1, 0.75, 1)
+						Models.syncStuds(p) -- rainbow studs too
 					end
 				end
 			end

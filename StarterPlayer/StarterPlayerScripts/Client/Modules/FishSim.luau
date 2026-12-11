@@ -53,7 +53,8 @@ function FishSim.pose(m: Model, cf: CFrame, wag: number)
 	local off = tailOffsets[m]
 	local tail = tailOf(m)
 	local body = m.PrimaryPart
-	if off and tail and body then
+	-- rigged fish are animated by FishAnim (tail, fins, body wave)
+	if off and tail and body and not m:HasTag("AnimFish") then
 		tail.CFrame = body.CFrame * off * CFrame.Angles(0, math.sin(wag) * 0.45, 0)
 	end
 end

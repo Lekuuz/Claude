@@ -17,6 +17,7 @@ local Hotbar = require(modules:WaitForChild("Hotbar"))
 local Daily = require(modules:WaitForChild("Daily"))
 local Tutorial = require(modules:WaitForChild("Tutorial"))
 local SnowTheme = require(modules:WaitForChild("SnowTheme"))
+local FishAnim = require(modules:WaitForChild("FishAnim"))
 local Prompts = require(modules:WaitForChild("Prompts"))
 
 local player = Players.LocalPlayer
@@ -39,6 +40,7 @@ Sfx.init()
 Prompts.init()
 Effects.init()
 FishSim.init()
+FishAnim.init() -- swim animation for every fish model
 World.init()
 local hudGui = player:WaitForChild("PlayerGui"):WaitForChild("MainHUD") :: ScreenGui
 Hud.init(hudGui)
