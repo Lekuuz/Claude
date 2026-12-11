@@ -62,6 +62,21 @@ local baseOwners: { [number]: Player? } = {}
 local rng = Random.new()
 
 local map = workspace:WaitForChild("Map")
+-- bigger spawn area: stretch the Studio-built plateau before anything reads base positions
+-- (never allowed to stop the server: if it is missing or fails, the map just stays as built)
+do
+	local ml = ServerScriptService:FindFirstChild("MapLayout")
+	if ml then
+		local ok, err = pcall(function()
+			require(ml).apply(map)
+		end)
+		if not ok then
+			warn("[GameServer] MapLayout failed, keeping the Studio layout:", err)
+		end
+	else
+		warn("[GameServer] MapLayout ModuleScript not found in ServerScriptService - spawn area not enlarged")
+	end
+end
 local basesFolder = map:WaitForChild("Bases")
 local MAX_SLOTS = Config.slotCount(#Config.SLOT_ROWS_BY_LEVEL)
 
