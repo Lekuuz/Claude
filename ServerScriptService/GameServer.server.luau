@@ -62,6 +62,8 @@ local baseOwners: { [number]: Player? } = {}
 local rng = Random.new()
 
 local map = workspace:WaitForChild("Map")
+-- bigger spawn area: stretch the Studio-built plateau before anything reads base positions
+require(ServerScriptService.MapLayout).apply(map)
 local basesFolder = map:WaitForChild("Bases")
 local MAX_SLOTS = Config.slotCount(#Config.SLOT_ROWS_BY_LEVEL)
 

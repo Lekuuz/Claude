@@ -115,9 +115,34 @@ Config.BASE_UPGRADE_PRICES = { 7500, 85000 } -- price to reach level 2, level 3
 function Config.slotCount(level: number): number
 	return Config.SLOT_ROWS_BY_LEVEL[math.clamp(level, 1, #Config.SLOT_ROWS_BY_LEVEL)] * #Config.SLOT_COLUMNS_X
 end
+
+-- SPAWN AREA SIZE ---------------------------------------------------------------
+-- The numbers above describe the map as it is built in Studio. At server start
+-- ServerScriptService.MapLayout stretches the whole spawn plateau (everything behind the cliff
+-- edge) by these factors: bases move further apart and get wider / deeper, the walkway, plaza,
+-- booths, leaderboard and walls move out with them. Slot pads, signs, statues and other props keep
+-- their size, so every base has the SAME number of slots, just with much more room between them.
+-- ENABLED = false -> the map stays exactly as built in Studio.
+Config.SPAWN_LAYOUT = {
+	ENABLED = true,
+	SCALE_X = 1.6, -- sideways (base spacing, base width, plateau width)
+	SCALE_Z = 1.5, -- depth (walkway, base depth, plaza), measured back from the cliff edge
+	ANCHOR_Z = Config.CLIFF_EDGE_Z, -- this line stays put (the cliff / throw area don't move)
+}
+
+-- where a point of the Studio-built spawn area ends up after MapLayout has stretched it
+function Config.spawnPoint(p: Vector3): Vector3
+	local L = Config.SPAWN_LAYOUT
+	if not L.ENABLED then
+		return p
+	end
+	local z = if p.Z < L.ANCHOR_Z then L.ANCHOR_Z + (p.Z - L.ANCHOR_Z) * L.SCALE_Z else p.Z
+	return Vector3.new(p.X * L.SCALE_X, p.Y, z)
+end
+
 Config.SPOTS = {}
 for i, b in Config.BASES do
-	Config.SPOTS[i] = Vector3.new(b.x, Config.GROUND_Y, -37)
+	Config.SPOTS[i] = Config.spawnPoint(Vector3.new(b.x, Config.GROUND_Y, -37))
 end
 
 -- BAG (fish you carry until you sell them or put them in your base) ----------------

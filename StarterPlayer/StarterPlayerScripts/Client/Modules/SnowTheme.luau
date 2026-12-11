@@ -88,58 +88,225 @@ local function skinTextStroke(st: UIStroke)
 	st.Color = P.textOutline
 end
 
--- snow cap: a lumpy white strip sitting on the top edge of a panel / button, with a few
--- drips hanging over the edge. Lump and drip positions come from the element's name so the
--- same button always gets the same snow (it looks placed, not random every time).
-local function addCap(o: GuiObject): Frame?
-	if o:FindFirstChildWhichIsA("UIGridStyleLayout") or o:FindFirstChild("SnowCap") then
-		return nil -- a layout would move the cap around like a list item
+-- snow cap: a fluffy drift of snow resting ON TOP of a panel / button.
+--   * it sits entirely above the element's top edge (its bottom only tucks into the border), so
+--     it can never cover the element's own text
+--   * it is measured against the GUI above it: the drift is made lower (or left out) so it never
+--     reaches into another button, label or window
+--   * it is a child of the element with a ZIndex just above it, so a window opened over the
+--     element also covers its snow (no snow drawn on top of other GUIs)
+--   * it overhangs both sides a little (wider than the element, like real snow on a ledge), with
+--     tiny icicles at the corners when there is room next to the element
+-- Lump positions come from the element's name, so the same button always gets the same snow.
+local CAP_WHITE = Color3.fromRGB(255, 255, 255)
+local CAP_ICE = Color3.fromRGB(214, 233, 252) -- lower part of every lump (soft blue shading)
+local CAP_SHADE = Color3.fromRGB(160, 196, 236) -- the thin shadow line under the drift
+local CAP_LINE = Color3.fromRGB(120, 165, 220) -- outline, so white snow reads on frosted panels
+local CAP_SPARKLE = Color3.fromRGB(150, 215, 255)
+
+local function uiScaleOf(o: Instance): number
+	local s = 1
+	local a: Instance? = o
+	while a and not a:IsA("LayerCollector") do
+		local sc = a:FindFirstChildOfClass("UIScale")
+		if sc then
+			s *= sc.Scale
+		end
+		a = a.Parent
 	end
-	if o:FindFirstAncestorWhichIsA("ScrollingFrame") then
-		return nil -- buttons inside shop/bag lists: snow there would just be clutter
+	return if s > 0 then s else 1
+end
+
+-- does this element count as "another GUI" the snow must stay clear of?
+local function isSolid(d: GuiObject): boolean
+	if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
+		return (d :: any).Text ~= "" or d.BackgroundTransparency < 0.95
+	elseif d:IsA("ImageLabel") or d:IsA("ImageButton") then
+		return (d :: any).Image ~= "" or d.BackgroundTransparency < 0.95
 	end
+	return d.BackgroundTransparency < 0.95
+end
+
+-- free room (absolute pixels) above the element and on its left / right
+local function roomAround(o: GuiObject, reach: number, side: number): (number, number, number)
+	local sg = o:FindFirstAncestorWhichIsA("LayerCollector")
+	local pos, size = o.AbsolutePosition, o.AbsoluteSize
+	local left, right, top, bottomY = pos.X, pos.X + size.X, pos.Y, pos.Y + size.Y
+	local up, l, r = reach, side, side
+	if not sg then
+		return up, l, r
+	end
+	for _, d in sg:GetDescendants() do
+		if not d:IsA("GuiObject") or d == o or d.Name == "SnowCap" or d:IsDescendantOf(o) or o:IsDescendantOf(d) then
+			continue
+		end
+		if not d.Visible or d:FindFirstAncestor("SnowCap") or not isSolid(d) then
+			continue
+		end
+		local dp, ds = d.AbsolutePosition, d.AbsoluteSize
+		if ds.X <= 0 or ds.Y <= 0 then
+			continue
+		end
+		local dl, dr, dt, db = dp.X, dp.X + ds.X, dp.Y, dp.Y + ds.Y
+		if dl <= left and dr >= right and dt <= top and db >= bottomY then
+			continue -- a backdrop the element sits on, not a neighbour
+		end
+		-- above: anything over the drift's span whose bottom is just above our top edge
+		if dr > left - side and dl < right + side and dt < top then
+			up = math.min(up, math.max(0, top - db))
+		end
+		-- beside the top corners (for the icicles)
+		if db > top and dt < top + 12 then
+			if dr <= left then
+				l = math.min(l, left - dr)
+			elseif dl >= right then
+				r = math.min(r, dl - right)
+			end
+		end
+	end
+	return up, l, r
+end
+
+local function capPiece(parent: Instance, props, corner: UDim?, grad: { Color3 }?, line: number?): Frame
+	local f = UIKit.new("Frame", props)
+	f.BorderSizePixel = 0
+	f.Active = false
+	UIKit.new("UICorner", { Parent = f, CornerRadius = corner or UDim.new(0.5, 0) })
+	if grad then
+		UIKit.new("UIGradient", { Parent = f, Rotation = 90, Color = ColorSequence.new(grad[1], grad[2]) })
+	end
+	if line then
+		UIKit.new("UIStroke", { Parent = f, Color = CAP_LINE, Thickness = 1, Transparency = line, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	end
+	f.Parent = parent
+	return f
+end
+
+local function buildCap(o: GuiObject): Frame?
 	local w = o.AbsoluteSize.X
-	if w > 0 and w < 40 then
+	if w < 40 or o.AbsoluteSize.Y < 16 then
 		return nil
 	end
+	local scale = uiScaleOf(o)
+	local big = w > 150 * scale
+	local wantH = if big then 18 else 13 -- drift height (UI pixels)
+	local overhang = if big then 6 else 4
+	local up, roomL, roomR = roomAround(o, (wantH + 2) * scale, (overhang + 4) * scale)
+	local h = math.floor(math.min(wantH, up / scale - 2)) -- keep 2px clear of whatever is above
+	if h < 6 then
+		return nil -- no room at all: better no snow than snow on another GUI
+	end
+	-- don't overhang into a neighbour that sits right next to us
+	local ovL = math.clamp(math.floor(roomL / scale) - 2, 0, overhang)
+	local ovR = math.clamp(math.floor(roomR / scale) - 2, 0, overhang)
+
 	local seed = 0
 	for i = 1, #o.Name do
 		seed = (seed * 31 + string.byte(o.Name, i)) % 2147483647
 	end
 	local rng = Random.new(seed)
-	local big = w == 0 or w > 140
-	local thick = if big then 12 else 9
-	local cap = UIKit.new("Frame", { Name = "SnowCap", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, -thick + 3), Size = UDim2.new(1, 0, 0, thick * 2), ZIndex = 30, Active = false })
-	local function blob(x: UDim, y: number, sx: number, sy: number, shade: boolean?)
-		local b = UIKit.new("Frame", { Parent = cap, BackgroundColor3 = if shade then Color3.fromRGB(205, 225, 245) else Color3.fromRGB(250, 253, 255), BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(x.Scale, x.Offset, 0, y), Size = UDim2.fromOffset(sx, sy), ZIndex = if shade then 30 else 31 }, { UIKit.corner(math.floor(math.min(sx, sy) / 2)) })
-		return b
+	local z = o.ZIndex
+	local tuck = 1 -- the drift's bottom tucks this far into the element's border, no further
+	local ICICLE_ROOM = 8
+	local cap = UIKit.new("Frame", {
+		Name = "SnowCap",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, -ovL, 0, tuck + ICICLE_ROOM),
+		Size = UDim2.new(1, ovL + ovR, 0, h + ICICLE_ROOM), -- + room for the corner icicles
+		ZIndex = z + 1,
+		Active = false,
+		Interactable = false,
+	})
+	local bottom = h -- y (inside the cap) where the snow ends, i.e. the element's top edge + tuck
+
+	-- 1) shadow line: a soft blue edge right where the snow meets the element
+	capPiece(cap, { BackgroundColor3 = CAP_SHADE, BackgroundTransparency = 0.15, Position = UDim2.fromOffset(1, bottom - 4), Size = UDim2.new(1, -2, 0, 4), ZIndex = z + 1 }, UDim.new(0, 3))
+	-- 2) the snow layer itself: full width, rounded ends that overhang the sides
+	local layerH = math.max(5, math.floor(h * 0.45))
+	capPiece(cap, { BackgroundColor3 = CAP_WHITE, Position = UDim2.fromOffset(0, bottom - layerH - 1), Size = UDim2.new(1, 0, 0, layerH + 1), ZIndex = z + 2 }, UDim.new(0, math.ceil(layerH / 2)), { CAP_WHITE, CAP_ICE }, 0.35)
+	-- 3) lumps: overlapping soft mounds forming a continuous fluffy top line
+	local span = w / scale + ovL + ovR
+	local count = math.max(3, math.floor(span / (if big then 34 else 24)))
+	for i = 1, count do
+		local t = (i - 0.5) / count + rng:NextNumber(-0.18, 0.18) / count
+		local lw = math.floor(span / count * rng:NextNumber(1.35, 1.9))
+		local lh = math.floor(h * rng:NextNumber(0.62, 1))
+		-- ends of the drift are a bit lower, like snow sliding off a ledge
+		if i == 1 or i == count then
+			lh = math.floor(lh * 0.8)
+		end
+		lh = math.max(lh, layerH + 2)
+		local x = UDim.new(math.clamp(t, 0.06, 0.94), 0)
+		-- a slightly bigger blue copy behind each lump = soft shading on the lower side
+		capPiece(cap, { BackgroundColor3 = CAP_ICE, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(x.Scale, 1, 0, bottom), Size = UDim2.fromOffset(lw + 2, lh + 1), ZIndex = z + 2 }, nil, nil, 0.45)
+		capPiece(cap, { BackgroundColor3 = CAP_WHITE, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(x.Scale, 0, 0, bottom - 1), Size = UDim2.fromOffset(lw, lh), ZIndex = z + 3 }, nil, { CAP_WHITE, CAP_ICE })
+		-- glossy highlight on the top of the lump
+		if lw >= 16 and lh >= 9 then
+			capPiece(cap, { BackgroundColor3 = CAP_WHITE, BackgroundTransparency = 0.1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(x.Scale, -math.floor(lw * 0.12), 0, bottom - lh + 2), Size = UDim2.fromOffset(math.floor(lw * 0.45), 3), ZIndex = z + 4 })
+		end
 	end
-	-- base strip (shade under it gives the snow a bit of thickness)
-	local shade = UIKit.new("Frame", { Parent = cap, BackgroundColor3 = Color3.fromRGB(196, 218, 242), BorderSizePixel = 0, Position = UDim2.fromOffset(4, 3), Size = UDim2.new(1, -8, 0, thick), ZIndex = 30 }, { UIKit.corner(thick // 2) })
-	local top = UIKit.new("Frame", { Parent = cap, BackgroundColor3 = Color3.fromRGB(250, 253, 255), BorderSizePixel = 0, Position = UDim2.fromOffset(3, 0), Size = UDim2.new(1, -6, 0, thick), ZIndex = 31 }, { UIKit.corner(thick // 2), UIKit.stroke(Color3.fromRGB(150, 180, 215), 1.5) })
-	_ = shade
-	_ = top
-	-- lumps along the top
-	local lumps = if big then rng:NextInteger(3, 5) else 2
-	for i = 1, lumps do
-		local sx = rng:NextInteger(if big then 30 else 18, if big then 60 else 30)
-		local sy = thick + rng:NextInteger(2, 6)
-		-- a shaded copy slightly lower gives each lump a soft underside
-		local x = UDim.new((i - 0.5) / lumps + rng:NextNumber(-0.06, 0.06), 0)
-		local y = -rng:NextInteger(3, 7)
-		blob(x, y + 2, sx + 2, sy, true)
-		blob(x, y, sx, sy)
+	-- 4) sparkles: a few tiny icy glints in the snow
+	local sparkles = if big then rng:NextInteger(3, 5) else rng:NextInteger(1, 3)
+	for _ = 1, sparkles do
+		local s = rng:NextInteger(2, 3)
+		capPiece(cap, { BackgroundColor3 = CAP_SPARKLE, BackgroundTransparency = rng:NextNumber(0, 0.3), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(rng:NextNumber(0.08, 0.92), 0, 0, bottom - rng:NextInteger(2, math.max(3, layerH))), Size = UDim2.fromOffset(s, s), ZIndex = z + 5 })
 	end
-	-- drips over the edge (a short one and a longer one, never in the same spot)
-	local drips = if big then rng:NextInteger(2, 3) else 1
-	for i = 1, drips do
-		local x = UDim.new(rng:NextNumber(0.12, 0.88), 0)
-		local len = rng:NextInteger(thick + 3, thick + 10)
-		blob(x, thick - 3, 9, len, true)
-		blob(x, thick - 4, 7, len - 2)
+	-- 5) icicles: only under the overhang (outside the element), never over its contents
+	for side, ov in { ovL, ovR } do
+		if ov >= 3 then
+			local len = rng:NextInteger(4, 7)
+			local xs = if side == 1 then UDim.new(0, math.floor(ov / 2) + 1) else UDim.new(1, -math.floor(ov / 2) - 1)
+			capPiece(cap, { BackgroundColor3 = CAP_ICE, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(xs.Scale, xs.Offset, 0, bottom - 1), Size = UDim2.fromOffset(3, len), ZIndex = z + 2 }, UDim.new(0.5, 0), { CAP_WHITE, CAP_SPARKLE }, 0.5)
+		end
 	end
 	cap.Parent = o
 	return cap
+end
+
+-- builds the cap and keeps it right: rebuilt (once things settle) when the element changes size,
+-- moves, or is shown, since the room above it can change. Returns a function that removes it.
+local function attachCap(o: GuiObject): () -> ()
+	if o:FindFirstChildWhichIsA("UIGridStyleLayout") then
+		return function() end -- a layout would move the cap around like a list item
+	end
+	local cap: Frame? = nil
+	local alive, pending = true, false
+	local conns: { RBXScriptConnection } = {}
+	-- throttled: at most a few rebuilds a second, even for elements that keep moving
+	local function rebuild()
+		if pending then
+			return
+		end
+		pending = true
+		task.delay(0.3, function()
+			pending = false
+			if not alive or not o.Parent or not running then
+				return
+			end
+			if cap then
+				cap:Destroy()
+				cap = nil
+			end
+			if o.Visible then
+				cap = buildCap(o)
+			end
+		end)
+	end
+	table.insert(conns, o:GetPropertyChangedSignal("AbsoluteSize"):Connect(rebuild))
+	table.insert(conns, o:GetPropertyChangedSignal("AbsolutePosition"):Connect(rebuild))
+	table.insert(conns, o:GetPropertyChangedSignal("Visible"):Connect(rebuild))
+	rebuild()
+	return function()
+		alive = false
+		for _, c in conns do
+			c:Disconnect()
+		end
+		if cap then
+			cap:Destroy()
+			cap = nil
+		end
+	end
 end
 
 local function skinElement(o: GuiObject)
@@ -187,7 +354,7 @@ local function skinElement(o: GuiObject)
 		end
 	end
 	if not o:GetAttribute("NoSnowCap") then
-		rec.cap = addCap(o)
+		rec.uncap = attachCap(o)
 	end
 	remember(o, rec)
 end
@@ -238,8 +405,8 @@ local function unskinAll()
 			if rec.grad then
 				rec.grad.Color = rec.gradColor
 			end
-			if rec.cap then
-				rec.cap:Destroy()
+			if rec.uncap then
+				rec.uncap()
 			end
 		end
 	end
