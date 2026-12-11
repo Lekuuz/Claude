@@ -184,7 +184,9 @@ function Effects.init()
 					local off = p:GetAttribute("HueOffset")
 					if type(off) == "number" then
 						p.Color = Color3.fromHSV((t + off) % 1, 0.75, 1)
-						Models.syncStuds(p) -- rainbow studs too
+						if Models.syncStuds then
+							Models.syncStuds(p) -- rainbow studs too
+						end
 					end
 				end
 			end

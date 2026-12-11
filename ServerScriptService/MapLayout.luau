@@ -97,7 +97,11 @@ local function moveRigid(m: PVInstance)
 	local pivot = m:GetPivot()
 	local cf, size
 	if m:IsA("Model") then
-		cf, size = m:GetBoundingBox()
+		local ok, c, sz = pcall(m.GetBoundingBox, m)
+		if not ok then
+			return -- empty model: nothing to move
+		end
+		cf, size = c, sz
 	else
 		cf, size = pivot, Vector3.zero
 	end

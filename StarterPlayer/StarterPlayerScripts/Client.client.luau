@@ -17,7 +17,21 @@ local Hotbar = require(modules:WaitForChild("Hotbar"))
 local Daily = require(modules:WaitForChild("Daily"))
 local Tutorial = require(modules:WaitForChild("Tutorial"))
 local SnowTheme = require(modules:WaitForChild("SnowTheme"))
-local FishAnim = require(modules:WaitForChild("FishAnim"))
+-- optional: if FishAnim is missing or broken the game still runs (fish just don't animate)
+local FishAnim = nil
+do
+	local fa = modules:WaitForChild("FishAnim", 5)
+	if fa then
+		local ok, mod = pcall(require, fa)
+		if ok then
+			FishAnim = mod
+		else
+			warn("[Client] FishAnim failed to load:", mod)
+		end
+	else
+		warn("[Client] FishAnim ModuleScript not found in Client > Modules - fish won't animate")
+	end
+end
 local Prompts = require(modules:WaitForChild("Prompts"))
 
 local player = Players.LocalPlayer
@@ -40,7 +54,12 @@ Sfx.init()
 Prompts.init()
 Effects.init()
 FishSim.init()
-FishAnim.init() -- swim animation for every fish model
+if FishAnim then
+	local ok, err = pcall(FishAnim.init) -- swim animation for every fish model
+	if not ok then
+		warn("[Client] FishAnim.init failed:", err)
+	end
+end
 World.init()
 local hudGui = player:WaitForChild("PlayerGui"):WaitForChild("MainHUD") :: ScreenGui
 Hud.init(hudGui)
